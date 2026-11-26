@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商品健康看板 · {{ mode }}</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --card2: #1e222b;
+    --line: #2a2f3a;
+    --text: #e6e9ef;
+    --muted: #8b93a7;
+    --hi: #ff5c5c;
+    --mid: #f5a524;
+    --low: #6b7280;
+    --ok: #2ecc71;
+    --accent: #4f8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px 60px;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 999px;
+    font-size: 12px; border: 1px solid var(--line); color: var(--muted);
+  }
+  .badge.live { color: var(--ok); border-color: #245c3b; background: #12251a; }
+  .badge.mock { color: var(--mid); border-color: #5c4620; background: #241d10; }
+
+  .toolbar { margin: 16px 0 22px; display: flex; gap: 10px; flex-wrap: wrap; }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 7px;
+    padding: 8px 16px; font-size: 13px; cursor: pointer; font-family: inherit;
+  }
+  button:hover { filter: brightness(1.1); }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px; margin-bottom: 26px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .stat .k { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .stat .v { font-size: 24px; font-weight: 600; letter-spacing: .5px; }
+  .stat .v.small { font-size: 17px; }
+  .stat.hi .v { color: var(--hi); }
+  .stat.mid .v { color: var(--mid); }
+
+  h2 { font-size: 15px; margin: 28px 0 12px; color: var(--muted); font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+
+  .issue {
+    display: grid; grid-template-columns: 62px 1fr; gap: 14px;
+    background: var(--card); border: 1px solid var(--line);
+    border-left: 3px solid var(--low); border-radius: 9px;
+    padding: 13px 16px; margin-bottom: 10px;
+  }
+  .issue.high { border-left-color: var(--hi); }
+  .issue.medium { border-left-color: var(--mid); }
+  .sev { font-size: 12px; font-weight: 700; padding-top: 2px; }
+  .issue.high .sev { color: var(--hi); }
+  .issue.medium .sev { color: var(--mid); }
+  .issue.low .sev { color: var(--low); }
+  .issue .kind { font-weight: 600; margin-bottom: 3px; }
+  .issue .prod { color: var(--accent); font-size: 13px; }
+  .issue .detail { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .issue .action { font-size: 13px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .issue .action::before { content: "→ "; color: var(--ok); }
+
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { background: var(--card2); color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--card2); color: var(--muted); }
+  .tag.ACTIVE { color: var(--ok); }
+  .tag.ARCHIVED { color: var(--low); }
+  .tag.DRAFT { color: var(--mid); }
+  .warn { color: var(--hi); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+  code { background: var(--card2); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>商品健康看板</h1>
+  {% if is_mock %}
+    <span class="badge mock">MOCK 模式</span>
+  {% else %}
+    <span class="badge live">● LIVE · {{ mode }}</span>
+  {% endif %}
+  <span class="sub">数据来源：Shopify Admin API（GraphQL）</span>
+</header>
+
+<div class="toolbar">
+  <form method="post" action="/products/sync" style="margin:0">
+    <button type="submit">⟳ 从店铺同步商品</button>
+  </form>
+  <a href="/api/products"><button class="ghost" type="button">查看原始 JSON</button></a>
+  <a href="/"><button class="ghost" type="button">订单页（示例数据）</button></a>
+  <a href="/docs"><button class="ghost" type="button">API 文档</button></a>
+</div>
+
+{% set s = data.summary %}
+<div class="grid">
+  <div class="stat"><div class="k">商品总数</div><div class="v">{{ s.products }}</div></div>
+  <div class="stat"><div class="k">变体总数</div><div class="v">{{ s.variants }}</div></div>
+  <div class="stat"><div class="k">在售商品</div><div class="v">{{ s.active }}</div></div>
+  <div class="stat {% if s.no_sku > 0 %}mid{% endif %}">
+    <div class="k">缺 SKU 变体</div><div class="v">{{ s.no_sku }}</div>
+  </div>
+  <div class="stat"><div class="k">追踪库存总量</div><div class="v">{{ s.inventory_units }}</div></div>
+  <div class="stat"><div class="k">价格区间</div>
+    <div class="v small">${{ s.price_min }} ~ ${{ s.price_max }}</div>
+  </div>
+  <div class="stat {% if s.high > 0 %}hi{% endif %}">
+    <div class="k">高危问题</div><div class="v">{{ s.high }}</div>
+  </div>
+  <div class="stat {% if s.medium > 0 %}mid{% endif %}">
+    <div class="k">中危问题</div><div class="v">{{ s.medium }}</div>
+  </div>
+</div>
+
+{% if data.issues %}
+<h2>问题清单 · 共 {{ data.issues|length }} 项</h2>
+{% for issue in data.issues %}
+  <div class="issue {{ issue.severity }}">
+    <div class="sev">
+      {% if issue.severity == 'high' %}高危
+      {% elif issue.severity == 'medium' %}中危
+      {% else %}提示{% endif %}
+    </div>
+    <div>
+      <div class="kind">{{ issue.kind }}</div>
+      <div class="prod">{{ issue.product }}</div>
+      <div class="detail">{{ issue.detail }}</div>
+      <div class="action">{{ issue.action }}</div>
+    </div>
+  </div>
+{% endfor %}
+{% else %}
+<h2>检查结果</h2>
+<div class="issue">
+  <div class="sev" style="color:var(--ok)">OK</div>
+  <div><div class="kind">未发现问题</div>
+  <div class="detail">当前库里的商品数据通过了全部 6 项检查。</div></div>
+</div>
+{% endif %}
+
+<h2>商品明细</h2>
+<table>
+  <thead>
+    <tr>
+      <th>状态</th><th>商品</th><th>类型</th><th>变体</th>
+      <th class="num">图片</th><th>来源</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for p in data.products %}
+    <tr>
+      <td><span class="tag {{ p.status }}">{{ p.status }}</span></td>
+      <td>{% if p.online_store_url %}<a href="{{ p.online_store_url }}" target="_blank" rel="noopener">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %}</td>
+      <td>{{ p.product_type or '—' }}</td>
+      <td class="num">{{ p.variant_count }}</td>
+      <td class="num {% if p.image_count == 0 and p.status == 'ACTIVE' %}warn{% endif %}">{{ p.image_count }}</td>
+      <td class="sub">{{ p.vendor or '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<footer>
+  <div>数据实时来自 Shopify 店铺 <code>{{ mode }}</code>，存于本地 SQLite，可重复同步（幂等 UPSERT）。</div>
+  <div style="margin-top:6px">
+    订单接口因 Shopify 受保护客户数据政策限制，未审核应用无法访问；本页展示的是商品与库存维度。
+  </div>
+</footer>
+
+</body>
+</html>

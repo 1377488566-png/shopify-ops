@@ -46,6 +46,7 @@ from db import (  # noqa: E402
 from email_gen import SCENARIO_LABELS, detect_scenario, generate_email  # noqa: E402
 from smtp_client import send_email  # noqa: E402
 from sync import run_sync  # noqa: E402
+from sync_products import run_products_sync  # noqa: E402
 
 log = setup_logging("webapp")
 
@@ -446,6 +447,220 @@ def api_generate_email(order_id: int, force: bool = False) -> JSONResponse:
         )
     finally:
         conn.close()
+
+
+# ==== PRODUCTS_ROUTES_PATCH ====
+# --------------------------------------------------------------------------
+# 商品看板：真实店铺数据（订单接口受 protected customer data 限制，
+# 商品接口 read_products 开放，这是当前唯一可用的真实业务数据）
+# --------------------------------------------------------------------------
+
+
+def _product_health(conn: Any) -> dict[str, Any]:
+    """对库里的商品数据做健康检查，返回问题清单 + 概览统计。
+
+    检查项都是真实业务里会赔钱/出丑的问题：
+      1. 库存 0 / 负数但状态 ACTIVE  —— 卖不出去还在卖，下单即缺货
+      2. 不追踪库存（tracked=0）但仍上架 —— 超卖风险
+      3. 变体没 SKU —— 采购/仓储/ERP 对不上
+      4. 上架商品没有图片 —— 转化率杀手
+      5. 对比价低于或等于现价 —— 折扣逻辑写反了
+      6. 已归档/草稿商品仍有库存 —— 占用库存额度
+    """
+    issues: list[dict[str, Any]] = []
+
+    rows = conn.execute(
+        """
+        SELECT p.id, p.title, p.status, p.image_count, p.vendor, p.product_type,
+               p.online_store_url, p.featured_image, p.image_count,
+               (SELECT COUNT(*) FROM variants v WHERE v.product_id = p.id) AS variant_count
+        FROM products p
+        ORDER BY p.title
+        """
+    ).fetchall()
+
+    variant_rows = conn.execute(
+        """
+        SELECT v.id, v.product_id, p.title AS product_title, p.status AS product_status,
+               v.title, v.sku, v.price, v.compare_at_price, v.inventory_quantity,
+               v.inventory_policy, v.tracked
+        FROM variants v JOIN products p ON p.id = v.product_id
+        ORDER BY p.title, v.title
+        """
+    ).fetchall()
+
+    # --- 1) 库存异常 ---
+    for v in variant_rows:
+        qty = v["inventory_quantity"]
+        if v["product_status"] != "ACTIVE":
+            continue
+        if qty is not None and qty <= 0 and v["tracked"]:
+            issues.append({
+                "severity": "high" if qty == 0 else "medium",
+                "kind": "库存耗尽仍在售",
+                "product": v["product_title"],
+                "detail": "变体「%s」库存 %s，商品状态仍为 ACTIVE" % (v["title"], qty),
+                "action": "补货或下架该变体，避免顾客下单后无法发货",
+            })
+
+    # --- 2) 不追踪库存 ---
+    for v in variant_rows:
+        if v["tracked"] == 0 and v["product_status"] == "ACTIVE":
+            issues.append({
+                "severity": "high",
+                "kind": "库存不追踪（超卖风险）",
+                "product": v["product_title"],
+                "detail": "变体「%s」关闭了库存追踪，售罄也不会自动下架" % v["title"],
+                "action": "开启库存追踪，或设置 CONTINUE 策略并监控销量",
+            })
+
+    # --- 3) 缺 SKU ---
+    no_sku = [v for v in variant_rows if not (v["sku"] or "").strip()]
+    if no_sku:
+        by_product: dict[str, list[str]] = {}
+        for v in no_sku:
+            by_product.setdefault(v["product_title"], []).append(v["title"])
+        multi = {k: v for k, v in by_product.items() if len(v) > 1}
+        if multi:
+            for ptitle, vlist in multi.items():
+                issues.append({
+                    "severity": "high",
+                    "kind": "多变体商品全部缺 SKU",
+                    "product": ptitle,
+                    "detail": "%d 个变体（%s）都没有 SKU" % (len(vlist), "、".join(vlist[:5])),
+                    "action": "按 商品-属性 规则补唯一 SKU，否则仓储与 ERP 无法区分颜色/尺码",
+                })
+        single = [k for k in by_product if k not in multi]
+        if single:
+            issues.append({
+                "severity": "low",
+                "kind": "单变体无 SKU",
+                "product": "%d 个商品" % len(single),
+                "detail": "、".join(sorted(single)[:6]) + ("…" if len(single) > 6 else ""),
+                "action": "建议补 SKU，便于采购单与对账",
+            })
+
+    # --- 4) 上架但无图 ---
+    for p in rows:
+        if p["status"] == "ACTIVE" and (p["image_count"] or 0) == 0:
+            issues.append({
+                "severity": "high",
+                "kind": "上架商品无图片",
+                "product": p["title"],
+                "detail": "状态 ACTIVE，但有 0 张图片",
+                "action": "补主图（Shopify 建议 ≥3 张），无图商品转化率极低",
+            })
+
+    # --- 5) 对比价异常 ---
+    for v in variant_rows:
+        price, cmp_price = v["price"], v["compare_at_price"]
+        if cmp_price and price and cmp_price <= price:
+            issues.append({
+                "severity": "medium",
+                "kind": "对比价逻辑异常",
+                "product": v["product_title"],
+                "detail": "变体「%s」对比价 $%s ≤ 现价 $%s" % (v["title"], cmp_price, price),
+                "action": "对比价应高于现价才能展示折扣；检查是否填反",
+            })
+
+    # --- 6) 非上架商品仍有库存 ---
+    for v in variant_rows:
+        if v["product_status"] in ("ARCHIVED", "DRAFT") and (v["inventory_quantity"] or 0) > 0:
+            issues.append({
+                "severity": "low",
+                "kind": "%s 商品仍有库存" % v["product_status"],
+                "product": v["product_title"],
+                "detail": "变体「%s」库存 %s，商品未上架" % (v["title"], v["inventory_quantity"]),
+                "action": "确认是否要上架；否则库存被占用，影响补货决策",
+            })
+
+    order = {"high": 0, "medium": 1, "low": 2}
+    issues.sort(key=lambda x: (order.get(x["severity"], 9), x["kind"]))
+
+    total_products = len(rows)
+    total_variants = len(variant_rows)
+    active = sum(1 for p in rows if p["status"] == "ACTIVE")
+    prices = [v["price"] for v in variant_rows if v["price"]]
+    inventory_total = sum(
+        v["inventory_quantity"] for v in variant_rows
+        if v["tracked"] and v["inventory_quantity"] and v["inventory_quantity"] > 0
+    )
+
+    return {
+        "issues": issues,
+        "summary": {
+            "products": total_products,
+            "variants": total_variants,
+            "active": active,
+            "with_sku": total_variants - len(no_sku),
+            "no_sku": len(no_sku),
+            "price_min": min(prices) if prices else None,
+            "price_max": max(prices) if prices else None,
+            "inventory_units": inventory_total,
+            "high": sum(1 for i in issues if i["severity"] == "high"),
+            "medium": sum(1 for i in issues if i["severity"] == "medium"),
+            "low": sum(1 for i in issues if i["severity"] == "low"),
+        },
+        "products": [dict(p) for p in rows],
+        "variants": [dict(v) for v in variant_rows],
+    }
+
+
+@app.get("/api/products")
+def api_products() -> dict[str, Any]:
+    """商品健康检查的原始数据（JSON，可直接给前端或其他工具用）。"""
+    conn = open_db()
+    try:
+        return _product_health(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/api/products/sync")
+def api_products_sync() -> dict[str, Any]:
+    """从真实店铺同步商品（GraphQL）。"""
+    conn = open_db()
+    try:
+        result = _timed_upstream("shopify_products", run_products_sync, get_config(), conn=conn)
+    finally:
+        conn.close()
+    METRICS.bump("syncs")
+    return {"ok": True, **result}
+
+
+@app.get("/products", response_class=HTMLResponse)
+def page_products(request: Request) -> HTMLResponse:
+    """商品健康看板：面试演示主页面。"""
+    conn = open_db()
+    try:
+        data = _product_health(conn)
+    finally:
+        conn.close()
+
+    cfg = get_config()
+    return templates.TemplateResponse(
+        request,
+        "products.html",
+        {
+            "data": data,
+            "mode": "mock" if cfg.is_mock else cfg.shop,
+            "is_mock": cfg.is_mock,
+        },
+    )
+
+
+@app.post("/products/sync")
+def action_products_sync() -> RedirectResponse:
+    conn = open_db()
+    try:
+        run_products_sync(get_config(), conn=conn)
+    finally:
+        conn.close()
+    METRICS.bump("syncs")
+    return RedirectResponse("/products", status_code=303)
+
+
+# ==== /PRODUCTS_ROUTES_PATCH ====
 
 
 # --------------------------------------------------------------------------

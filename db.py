@@ -85,6 +85,48 @@ CREATE TABLE IF NOT EXISTS sync_state (
 CREATE INDEX IF NOT EXISTS idx_orders_updated   ON orders(updated_at);
 CREATE INDEX IF NOT EXISTS idx_emails_order     ON emails(order_id);
 CREATE INDEX IF NOT EXISTS idx_refunds_order    ON refunds(order_id);
+
+-- 商品与变体：订单接口受 protected customer data 限制，
+-- 商品接口（read_products）开放，这是真实店铺数据的主要来源。
+CREATE TABLE IF NOT EXISTS products (
+    id               INTEGER PRIMARY KEY,
+    gid              TEXT,
+    title            TEXT,
+    handle           TEXT,
+    status           TEXT,          -- ACTIVE / DRAFT / ARCHIVED
+    vendor           TEXT,
+    product_type     TEXT,
+    created_at       TEXT,
+    updated_at       TEXT,
+    description_html TEXT,
+    online_store_url TEXT,
+    featured_image   TEXT,
+    image_count      INTEGER DEFAULT 0,
+    images_json      TEXT,
+    synced_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS variants (
+    id                 INTEGER PRIMARY KEY,
+    gid                TEXT,
+    product_id         INTEGER NOT NULL,
+    title              TEXT,        -- Default Title 表示单变体商品
+    display_name       TEXT,
+    sku                TEXT,
+    barcode            TEXT,
+    price              REAL,
+    compare_at_price   REAL,
+    inventory_quantity INTEGER,
+    inventory_policy   TEXT,        -- DENY / CONTINUE
+    tracked            INTEGER DEFAULT 0,
+    weight             REAL,
+    weight_unit        TEXT,
+    synced_at          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_variants_product ON variants(product_id);
+CREATE INDEX IF NOT EXISTS idx_variants_sku     ON variants(sku);
+CREATE INDEX IF NOT EXISTS idx_products_status  ON products(status);
 """
 
 

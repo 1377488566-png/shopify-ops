@@ -1,0 +1,54 @@
+server {
+    listen 80;
+    server_name _;
+
+    # 带耗时的独立访问日志，便于性能分析与论文取数
+    access_log /var/log/nginx/shopify-ops.access.log main_timed;
+    error_log  /var/log/nginx/shopify-ops.error.log warn;
+
+    # ---- 代理超时与重试策略 ----
+    # connect 5s：建连不该慢，慢说明后端或网络有问题
+    # send 30s / read 60s：AI 生成一封邮件可能十几秒，留足余量
+    proxy_connect_timeout 5s;
+    proxy_send_timeout    30s;
+    proxy_read_timeout    60s;
+
+    # 后端返回 502/503/504 或超时时，换下一个上游重试（当前只有一个上游，
+    # 这一步为将来多实例部署预留；单实例时由上层的 502 兜底）
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+
+    # ---- 指标接口：只允许本机访问，其余一律 403 ----
+    # 理由：/metrics 暴露请求量、时延、上游依赖状态，属于内部运维数据
+    location = /metrics {
+        allow 127.0.0.1;
+        deny all;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+    }
+
+    # ---- AI 生成接口：最严格的限流 ----
+    location ~ ^/api/orders/[0-9]+/email$ {
+        limit_req zone=api_llm burst=5 nodelay;
+
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ---- 其余全部：普通限流 ----
+    # delay=50：突发配额内的前 50 个请求立即放行，超出部分排队等令牌，
+    # 而不是用 nodelay 一口气全塞给后端——后者会把瞬发流量直接打满 2 核 CPU，
+    # 拉长尾延迟（实测 nodelay 下并发 40 时 P99 达 680ms）。
+    location / {
+        limit_req zone=api_general burst=100 delay=50;
+
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

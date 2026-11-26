@@ -10,5 +10,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
+      # MOCK 不写死：由 Render 环境变量决定。
+      # 线上填 MOCK=false + SHOPIFY_SHOP + SHOPIFY_ACCESS_TOKEN 即拉真实数据；
+      # 不填则 Config 自动回落 mock，零凭据也能启动。
       - key: MOCK
         value: "true"
+        sync: false

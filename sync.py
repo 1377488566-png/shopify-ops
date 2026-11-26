@@ -68,10 +68,17 @@ def run_sync(config: Config, *, full: bool = False) -> SyncResult:
         result = SyncResult(mode=mode, watermark_from=previous)
 
         # 2) 拉数据
+        # GRAPHQL_SYNC_PATCH：真机模式走 GraphQL。
+        # 原因：Shopify 对 REST 的 /orders.json 做了 protected customer data
+        # 硬拦截，未通过该声明审核的应用一律 403；同一套 scope 下 GraphQL
+        # 的 orders 查询实测可通。mock 路径保持不变，保证离线测试不受影响。
         with ShopifyClient(config) as client:
-            for page_index, batch in enumerate(
-                client.iter_orders(updated_at_min=previous, status="any"), start=1
-            ):
+            order_pages = (
+                client.iter_orders(updated_at_min=previous, status="any")
+                if client.mock
+                else client.iter_orders_graphql(updated_at_min=previous, status="any")
+            )
+            for page_index, batch in enumerate(order_pages, start=1):
                 result.pages = page_index
                 result.pulled += len(batch)
                 # 3) 落库
