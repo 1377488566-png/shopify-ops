@@ -1,142 +1,159 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ order.order_number }} · 订单详情</title>
-<style>
-  :root{
-    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
-    --text:#e6e9ef; --dim:#8b94a7; --accent:#5b9dff; --ok:#3ecf8e;
-    --warn:#f5b942; --bad:#ef5f5f; --radius:10px;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);
-       font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  header{display:flex;align-items:center;gap:16px;padding:16px 24px;
-         border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0}
-  header h1{font-size:17px;margin:0;font-weight:600}
-  .spacer{flex:1}
-  main{padding:24px;max-width:980px;margin:0 auto}
-  section{margin-bottom:26px}
-  h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);
-     margin:0 0 12px;font-weight:600}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
-  .kv{display:grid;grid-template-columns:120px 1fr;gap:9px 16px;font-size:13px}
-  .kv dt{color:var(--dim)}
-  .kv dd{margin:0;font-variant-numeric:tabular-nums}
-  a{color:var(--accent);text-decoration:none}
-  a:hover{text-decoration:underline}
-  button{font:inherit;font-size:13px;padding:8px 17px;border-radius:8px;cursor:pointer;
-         border:1px solid #2f5fa8;background:#1c3354;color:#cfe0ff;transition:.15s}
-  button:hover{background:#24426b}
-  button.ghost{background:transparent;border-color:var(--line);color:var(--dim)}
-  button.ghost:hover{color:var(--text);border-color:#3a4150}
-  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;
-        border:1px solid var(--line);color:var(--dim)}
-  .pill.paid{color:var(--ok);border-color:#1c4a35}
-  .pill.refunded,.pill.cancelled{color:var(--bad);border-color:#4a2020}
-  .pill.fulfilled{color:var(--accent);border-color:#1f3a63}
-  .pill.pending{color:var(--warn);border-color:#4a3a17}
-  pre{white-space:pre-wrap;word-break:break-word;background:var(--panel2);
-      border:1px solid var(--line);border-radius:8px;padding:14px;margin:0;font-size:13px;
-      font-family:"Cascadia Mono",Consolas,monospace;line-height:1.75}
-  .email{border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px;
-         background:var(--panel)}
-  .email h3{margin:0 0 8px;font-size:14px}
-  .meta{font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;
-        align-items:center}
-  .st{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;
-      border:1px solid currentColor}
-  .st-draft{color:#d5b96b}
-  .st-sent{color:#7ad39a}
-  .st-failed{color:#ef7b7b}
-  .acts{display:flex;gap:8px;margin:0 0 12px}
-  .acts form{margin:0}
-  .acts button{font-size:12px;padding:5px 12px}
-  .reason{font-size:12px;color:#ef7b7b;margin:0 0 12px;word-break:break-word}
-  .hint{font-size:12px;color:var(--dim);margin:8px 0 0}
-  .empty{color:var(--dim);padding:18px;text-align:center;border:1px dashed var(--line);border-radius:var(--radius)}
-  ul{margin:0;padding-left:18px}
-  li{margin:2px 0}
-</style>
-</head>
-<body>
-<header>
-  <a href="/">← 返回列表</a>
-  <h1 style="margin-left:6px">{{ order.order_number }}</h1>
-  <span class="pill {{ order.financial_status }}">{{ order.financial_status or '—' }}</span>
-  <span class="pill {{ order.fulfillment_status }}">{{ order.fulfillment_status or '—' }}</span>
-  <span class="spacer"></span>
-  <form method="post" action="/order/{{ order.id }}/email" style="margin:0">
-    <button type="submit">生成英文售后邮件</button>
-  </form>
-</header>
+{% extends "base.html" %}
+{% block title %}{{ order.order_number }} · 订单详情{% endblock %}
 
-<main>
-  <section>
-    <h2>订单信息</h2>
-    <div class="panel">
-      <dl class="kv">
-        <dt>订单号</dt><dd>{{ order.order_number }}</dd>
-        <dt>客户</dt><dd>{{ order.customer_name }} &lt;{{ order.customer_email }}&gt;</dd>
-        <dt>下单时间</dt><dd>{{ order.created_at or '—' }}</dd>
-        <dt>金额</dt><dd>{{ order.currency }} {{ '%.2f'|format(order.total_price) }}</dd>
-        <dt>退款</dt>
-        <dd>
-          {% if order.refund_count %}
-            {{ order.refund_count }} 笔 / {{ order.currency }} {{ '%.2f'|format(order.refund_amount) }}
-          {% else %}无{% endif %}
-        </dd>
-        <dt>场景判定</dt><dd>{{ scenario_labels.get(order.scenario, order.scenario) }}</dd>
-        <dt>商品</dt>
-        <dd>
-          {% if order["items"] %}
-          <ul>{% for it in order["items"] %}<li>{{ it }}</li>{% endfor %}</ul>
-          {% else %}—{% endif %}
-        </dd>
-      </dl>
-    </div>
-  </section>
+{% block content %}
 
-  <section>
-    <h2>已生成的邮件（{{ emails|length }}）</h2>
-    {% if emails %}
-      {% for e in emails %}
-      <div class="email">
-        <h3>{{ e.subject }}</h3>
-        <div class="meta">
-          <span class="st st-{{ e.status }}">{% if e.status == 'sent' %}已发送{% elif e.status == 'failed' %}发送失败{% else %}草稿{% endif %}</span>
-          <span>{{ scenario_labels.get(e.scenario, e.scenario) }}</span>
-          <span>引擎：{{ e.provider }}</span>
-          {% if e.sent_at %}<span>发送于 {{ e.sent_at }}</span>{% endif %}
-          {% if e.generated_at %}<span>生成于 {{ e.generated_at }}</span>{% endif %}
-        </div>
-        {% if e.fail_reason %}
-        <div class="reason">失败原因：{{ e.fail_reason }}</div>
-        {% endif %}
-        {% if e.status != 'sent' %}
-        <div class="acts">
-          <form method="post" action="/email/{{ e.id }}/send">
-            <input type="hidden" name="order_id" value="{{ order.id }}">
-            <button type="submit">发送</button>
-          </form>
-          {% if e.status == 'failed' %}
-          <form method="post" action="/email/{{ e.id }}/retry">
-            <input type="hidden" name="order_id" value="{{ order.id }}">
-            <button type="submit">重试（改回草稿）</button>
-          </form>
-          {% endif %}
-        </div>
-        {% endif %}
-        <pre>{{ e.body }}</pre>
+{# ── 页头 ── #}
+<div class="page-header d-print-none mb-3">
+  <div class="row align-items-center">
+    <div class="col">
+      <div class="page-pretitle">
+        <a href="/" class="text-secondary"><i class="ti ti-arrow-left me-1"></i>返回订单列表</a>
       </div>
-      {% endfor %}
-    {% else %}
-      <div class="empty">还没有生成邮件。点右上角按钮生成一封。</div>
-    {% endif %}
-    <p class="hint">发送模式：{{ sender }} —— 未配置 SMTP 时会输出到日志并把状态记为已发送，便于本地/线上演示。</p>
-  </section>
-</main>
-</body>
-</html>
+      <h2 class="page-title">
+        {{ order.order_number }}
+        {% if order.financial_status == 'paid' %}
+          <span class="badge bg-green-lt ms-2">paid</span>
+        {% elif order.financial_status in ('refunded', 'cancelled') %}
+          <span class="badge bg-red-lt ms-2">{{ order.financial_status }}</span>
+        {% elif order.financial_status %}
+          <span class="badge bg-yellow-lt ms-2">{{ order.financial_status }}</span>
+        {% endif %}
+        {% if order.fulfillment_status == 'fulfilled' %}
+          <span class="badge bg-blue-lt">已发货</span>
+        {% endif %}
+      </h2>
+    </div>
+    <div class="col-auto ms-auto d-print-none">
+      <form method="post" action="/order/{{ order.id }}/email">
+        <button type="submit" class="btn btn-primary">
+          <i class="ti ti-mail-forward me-1"></i>生成英文售后邮件
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="row row-cards">
+  {# ── 订单信息 ── #}
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header"><h3 class="card-title"><i class="ti ti-info-circle me-1"></i>订单信息</h3></div>
+      <div class="card-body">
+        <dl class="row mb-0">
+          <dt class="col-5 text-secondary fw-normal">客户</dt>
+          <dd class="col-7">{{ order.customer_name }}</dd>
+
+          <dt class="col-5 text-secondary fw-normal">邮箱</dt>
+          <dd class="col-7 text-break small">{{ order.customer_email }}</dd>
+
+          <dt class="col-5 text-secondary fw-normal">下单时间</dt>
+          <dd class="col-7 small">{{ order.created_at or '—' }}</dd>
+
+          <dt class="col-5 text-secondary fw-normal">金额</dt>
+          <dd class="col-7 fw-bold">{{ order.currency }} {{ '%.2f'|format(order.total_price) }}</dd>
+
+          <dt class="col-5 text-secondary fw-normal">退款</dt>
+          <dd class="col-7">
+            {% if order.refund_count %}
+              <span class="text-red">{{ order.refund_count }} 笔 / {{ order.currency }} {{ '%.2f'|format(order.refund_amount) }}</span>
+            {% else %}<span class="text-secondary">无</span>{% endif %}
+          </dd>
+
+          <dt class="col-5 text-secondary fw-normal">场景判定</dt>
+          <dd class="col-7">
+            <span class="badge bg-secondary-lt">{{ scenario_labels.get(order.scenario, order.scenario) }}</span>
+          </dd>
+
+          <dt class="col-5 text-secondary fw-normal align-self-start">商品</dt>
+          <dd class="col-7">
+            {% if order["items"] %}
+              <ul class="mb-0 ps-3 small">
+                {% for it in order["items"] %}<li>{{ it }}</li>{% endfor %}
+              </ul>
+            {% else %}<span class="text-secondary">—</span>{% endif %}
+          </dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="card mt-3">
+      <div class="card-body small text-secondary">
+        <i class="ti ti-info-square me-1"></i>
+        发送模式：<strong>{{ sender }}</strong> —— 未配置 SMTP 时输出到日志并记为已发送，便于演示。
+      </div>
+    </div>
+  </div>
+
+  {# ── 邮件列表 ── #}
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-mail me-1"></i>已生成的邮件</h3>
+        <div class="card-actions">
+          <span class="badge bg-secondary-lt">{{ emails|length }} 封</span>
+        </div>
+      </div>
+
+      {% if emails %}
+        {% for e in emails %}
+        <div class="card-body {% if not loop.last %}border-bottom{% endif %}">
+          <div class="d-flex align-items-start mb-2">
+            <div class="flex-fill">
+              <div class="fw-bold">{{ e.subject }}</div>
+              <div class="d-flex gap-2 flex-wrap mt-1 small text-secondary">
+                {% if e.status == 'sent' %}
+                  <span class="badge bg-green-lt">已发送</span>
+                {% elif e.status == 'failed' %}
+                  <span class="badge bg-red-lt">发送失败</span>
+                {% else %}
+                  <span class="badge bg-yellow-lt">草稿</span>
+                {% endif %}
+                <span>{{ scenario_labels.get(e.scenario, e.scenario) }}</span>
+                <span>·</span>
+                <span>引擎 {{ e.provider }}</span>
+                {% if e.sent_at %}<span>·</span><span>发送于 {{ e.sent_at }}</span>{% endif %}
+                {% if e.generated_at %}<span>·</span><span>生成于 {{ e.generated_at }}</span>{% endif %}
+              </div>
+            </div>
+          </div>
+
+          {% if e.fail_reason %}
+          <div class="alert alert-danger py-2 px-3 small mb-2">
+            <i class="ti ti-alert-circle me-1"></i>失败原因：{{ e.fail_reason }}
+          </div>
+          {% endif %}
+
+          {% if e.status != 'sent' %}
+          <div class="btn-list mb-2">
+            <form method="post" action="/email/{{ e.id }}/send" class="d-inline">
+              <input type="hidden" name="order_id" value="{{ order.id }}">
+              <button type="submit" class="btn btn-sm btn-primary">
+                <i class="ti ti-send me-1"></i>发送
+              </button>
+            </form>
+            {% if e.status == 'failed' %}
+            <form method="post" action="/email/{{ e.id }}/retry" class="d-inline">
+              <input type="hidden" name="order_id" value="{{ order.id }}">
+              <button type="submit" class="btn btn-sm btn-ghost-secondary">
+                <i class="ti ti-rotate me-1"></i>重试（改回草稿）
+              </button>
+            </form>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <pre class="bg-light rounded p-3 mb-0 small" style="white-space:pre-wrap;word-break:break-word">{{ e.body }}</pre>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="card-body text-center py-5">
+          <i class="ti ti-mail-off text-secondary" style="font-size:2.5rem"></i>
+          <div class="mt-2 text-secondary">还没有生成邮件。点右上角按钮生成一封。</div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% endblock %}

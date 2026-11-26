@@ -612,6 +612,58 @@ def _product_health(conn: Any) -> dict[str, Any]:
     }
 
 
+def _chart_data(conn: Any) -> dict[str, Any]:
+    """给前端图表准备的聚合数据。
+
+    真实店铺价格跨度极大（$9.95 ~ $2629.95），直接画原始值会挤成一团，
+    所以库存按商品汇总、价格按区间分档。
+    """
+    # --- 库存分布：按商品汇总，只取追踪库存的变体 ---
+    inv_rows = conn.execute(
+        """
+        SELECT p.title,
+               SUM(CASE WHEN v.tracked = 1 AND v.inventory_quantity > 0
+                        THEN v.inventory_quantity ELSE 0 END) AS stock,
+               MIN(v.inventory_quantity) AS min_qty,
+               MAX(CASE WHEN v.tracked = 0 THEN 1 ELSE 0 END) AS has_untracked
+        FROM products p JOIN variants v ON v.product_id = p.id
+        GROUP BY p.id
+        ORDER BY stock DESC
+        """
+    ).fetchall()
+
+    inventory = [
+        {
+            "label": r["title"],
+            "stock": r["stock"] or 0,
+            # 有变体库存 <=0 或没开追踪，标为需要关注
+            "risk": bool((r["min_qty"] is not None and r["min_qty"] <= 0) or r["has_untracked"]),
+        }
+        for r in inv_rows
+    ]
+
+    # --- 价格分档 ---
+    BUCKETS = [
+        (0, 25, "$0-25"),
+        (25, 100, "$25-100"),
+        (100, 300, "$100-300"),
+        (300, 700, "$300-700"),
+        (700, 1000, "$700-1k"),
+        (1000, 10 ** 9, "$1k+"),
+    ]
+    prices = [
+        r[0] for r in conn.execute(
+            "SELECT price FROM variants WHERE price IS NOT NULL"
+        ).fetchall()
+    ]
+    price_dist = []
+    for lo, hi, label in BUCKETS:
+        cnt = sum(1 for p in prices if lo <= p < hi)
+        price_dist.append({"label": label, "count": cnt})
+
+    return {"inventory": inventory, "price_dist": price_dist}
+
+
 @app.get("/api/products")
 def api_products() -> dict[str, Any]:
     """商品健康检查的原始数据（JSON，可直接给前端或其他工具用）。"""
@@ -640,6 +692,7 @@ def page_products(request: Request) -> HTMLResponse:
     conn = open_db()
     try:
         data = _product_health(conn)
+        charts = _chart_data(conn)
     finally:
         conn.close()
 
@@ -649,6 +702,7 @@ def page_products(request: Request) -> HTMLResponse:
         "products.html",
         {
             "data": data,
+            "charts": charts,
             "mode": "mock" if cfg.is_mock else cfg.shop,
             "is_mock": cfg.is_mock,
         },

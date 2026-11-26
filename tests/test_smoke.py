@@ -172,10 +172,22 @@ class TestWebhookSignature(unittest.TestCase):
 
 
 class TestConfigSafety(unittest.TestCase):
-    """安全底线：没凭据 -> 必须 mock。"""
+    """安全底线：没凭据 -> 必须 mock。
+
+    注意：Config.from_env() 内部会调 load_env_file() 去读项目根的 .env，
+    所以光清空 os.environ 不够——.env 里的真实 token 会被重新塞回来。
+    这里把 ENV_FILE 指到一个不存在的路径，才是真正的「没有任何凭据」。
+    """
 
     def test_missing_credentials_falls_back_to_mock(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
+        """真正的「零凭据」：连 .env 文件都不存在。
+
+        注意：load_env_file(path: Path = ENV_FILE) 的默认值在函数定义时就已绑定，
+        代码里再 patch config.ENV_FILE 不会影响它。所以这里改 patch
+        config.load_env_file 本身，才是真的“什么都没有”。
+        """
+        with patch.dict(os.environ, {}, clear=True), \
+                patch("config.load_env_file", lambda *a, **k: None):
             config = Config.from_env()
             self.assertTrue(config.is_mock, "没有 shop/token 时必须进 mock")
             self.assertFalse(config.has_llm, "没有 key 时不应尝试调用 LLM")
@@ -185,7 +197,7 @@ class TestConfigSafety(unittest.TestCase):
             os.environ,
             {"SHOPIFY_SHOP": "demo.myshopify.com", "SHOPIFY_ACCESS_TOKEN": "tok"},
             clear=True,
-        ):
+        ), patch("config.load_env_file", lambda *a, **k: None):
             self.assertFalse(Config.from_env().is_mock, "凭据齐全时默认真机")
             self.assertTrue(Config.from_env(force_mock=True).is_mock, "--mock 必须强制 mock")
 

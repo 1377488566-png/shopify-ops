@@ -2,7 +2,6 @@
 {% block title %}商品健康看板 · Shopify Ops{% endblock %}
 
 {% block content %}
-
 {# ── 页头 ── #}
 <div class="page-header d-print-none mb-3">
   <div class="row align-items-center">
@@ -96,6 +95,37 @@
           <div><div class="h1 mb-0 text-yellow">{{ s.medium }}</div><div class="small text-secondary">中危</div></div>
           <div><div class="h1 mb-0 text-muted">{{ s.low }}</div><div class="small text-secondary">提示</div></div>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ── 图表 ── #}
+<div class="row row-cards mb-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-chart-bar me-1"></i>各商品可售库存</h3>
+      </div>
+      <div class="card-body">
+        <div class="d-flex gap-3 small text-secondary mb-2">
+          <span><span class="d-inline-block rounded me-1" style="width:9px;height:9px;background:#e5484d"></span>需关注（缺货/未追踪）</span>
+          <span><span class="d-inline-block rounded me-1" style="width:9px;height:9px;background:#4f8cff"></span>正常</span>
+        </div>
+        <div style="height:300px"><canvas id="chartInventory"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-chart-histogram me-1"></i>变体价格区间分布</h3>
+      </div>
+      <div class="card-body">
+        <div class="small text-secondary mb-2" style="height:18px">
+          按变体现价分档，共 {{ data.summary.variants }} 个变体
+        </div>
+        <div style="height:300px"><canvas id="chartPrice"></canvas></div>
       </div>
     </div>
   </div>
@@ -205,4 +235,78 @@
   </div>
 </div>
 
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script>
+(function () {
+  const inv = {{ charts.inventory | tojson }};
+  const price = {{ charts.price_dist | tojson }};
+
+  // ── 各商品可售库存（横向条形）──
+  const invEl = document.getElementById('chartInventory');
+  if (invEl) {
+    new Chart(invEl, {
+      type: 'bar',
+      data: {
+        labels: inv.map(d => d.label.length > 26 ? d.label.slice(0, 26) + '…' : d.label),
+        datasets: [{
+          label: '可售库存',
+          data: inv.map(d => d.stock),
+          backgroundColor: inv.map(d => d.risk ? '#e5484d' : '#4f8cff'),
+          borderRadius: 4,
+          barThickness: 14
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                const d = inv[ctx.dataIndex];
+                return '库存 ' + d.stock + (d.risk ? '（需关注）' : '');
+              }
+            }
+          }
+        },
+        scales: {
+          x: { beginAtZero: true, grid: { color: 'rgba(0,0,0,.06)' }, ticks: { precision: 0 } },
+          y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+        }
+      }
+    });
+  }
+
+  // ── 价格区间分布 ──
+  const priceEl = document.getElementById('chartPrice');
+  if (priceEl) {
+    new Chart(priceEl, {
+      type: 'bar',
+      data: {
+        labels: price.map(d => d.label),
+        datasets: [{
+          label: '变体数',
+          data: price.map(d => d.count),
+          backgroundColor: '#5eba7d',
+          borderRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: 'rgba(0,0,0,.06)' } },
+          x: { grid: { display: false }, ticks: { font: { size: 11 } } }
+        }
+      }
+    });
+  }
+})();
+</script>
 {% endblock %}

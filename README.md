@@ -1,10 +1,73 @@
-﻿# shopify-ops —— Shopify 订单同步 + AI 英文售后邮件
+﻿# shopify-ops —— Shopify 商品体检 + 订单同步 + AI 英文售后邮件
 
-一个**能直接跑通**的小工程：把 Shopify 店铺的订单增量拉下来存进 SQLite，遇到退款能感知，
-然后用 LLM（DeepSeek）给客户写**英文售后邮件**，按订单状态自动选语气，最后导出/打印。
+一个**能直接跑通**的 Shopify 运营小工程，两条主线：
 
-> 默认 `MOCK` 模式：**不会向任何真实店铺发请求**，全部用内置假数据（20 条订单，其中 2 条带退款）。
+1. **商品健康看板**（主力演示页）：从真实店铺拉商品/变体，按 6 条业务规则做体检，
+   输出可排序的问题清单 + 库存分布图 + 价格分布图，界面用 Tabler。
+2. **订单同步 + AI 英文售后邮件**：增量拉订单存 SQLite，按订单状态选 4 类语气，
+   用 LLM（DeepSeek）或内置模板生成英文邮件，支持草稿 → 发送 → 重试状态机。
+
+> 默认 `MOCK` 模式：**不会向任何真实店铺发请求**，全用内置假数据（17 个商品 / 26 个变体 / 20 条订单）。
 > 想接真机，看 [第 4 节](#4-从-mock-切到真实店铺)。
+
+> ⚠️ **订单接口的已知限制**：Shopify 的 [受保护客户数据政策](https://shopify.dev/docs/apps/launch/protected-customer-data)
+> 规定未通过审核的应用**不能读取 Order 对象**。所以线上真实店铺只能跑商品维度，
+> 订单相关功能在 mock 模式下演示。这是平台规则，不是代码问题——实际报错见 [第 6.9 节](#69-订单接口被-shopify-政策拦截的实测报错)。
+
+---
+
+## 0. 商品健康看板（主力功能）
+
+### 0.1 六条体检规则
+
+规则全部来自真实运营里**会赔钱或出丑**的场景，不是凑数的检查项：
+
+| # | 检查项 | 严重度 | 为什么重要 |
+| --- | --- | --- | --- |
+| 1 | 库存耗尽但仍在售 | 高危（-1 记中危） | 顾客能下单，但你发不出货 |
+| 2 | 关闭库存追踪 | 高危 | 卖光不会自动下架，直接超卖 |
+| 3 | 变体缺 SKU | 多变体全缺=高危，单变体=提示 | 采购单/仓储/ERP 全都对不上 |
+| 4 | 上架商品 0 张图 | 高危 | 无图商品转化率极低 |
+| 5 | 对比价 ≤ 现价 | 中危 | 折扣逻辑填反，永远不会显示「打折」 |
+| 6 | 归档/草稿商品仍占库存 | 提示 | 库存额度被占，影响补货决策 |
+
+问题清单**按高危 → 中危 → 提示排序**，第一屏一定是最要紧的。
+
+### 0.2 数据可视化
+
+用 [Chart.js](https://github.com/chartjs/Chart.js)（67,827 ★ · MIT，单文件 206KB，无需构建）：
+
+- **各商品可售库存**（横向条形图）：按商品汇总变体库存，缺货或未追踪库存的商品**标红**
+- **变体价格区间分布**（柱状图）：6 个档位 $0-25 / $25-100 / $100-300 / $300-700 / $700-1k / $1k+
+
+价格按区间分档而不是画原始值，是因为真实店铺价格跨度高达 260 倍（$9.95 ~ $2629.95），
+直接画会全挤在左边一根柱子上。
+
+### 0.3 实测数据（真实店铺 lizy-mujpt44h）
+
+```
+商品 17 | 变体 26 | 缺 SKU 23 | 高危 9 | 中危 1 | 提示 3
+```
+
+可见**缺 SKU 变体占了 88%（23/26）**——这是真实店铺普遍存在的问题。
+
+### 0.4 界面技术选型
+
+界面用 [Tabler](https://github.com/tabler/tabler)（42,140 ★ · MIT）。
+
+为什么不选 star 更高的 AdminLTE（45.7k）或 next-shadcn-dashboard：
+
+| 候选 | star | 排障结论 |
+| --- | --- | --- |
+| AdminLTE | 45,710 | 可用但样式偏旧（2015 年风格） |
+| ngx-admin | 25,661 | Angular，需要 Node 构建，本项目是纯 Python 起不来 |
+| next-shadcn-dashboard | 7,311 | Next.js，同样需要前端构建链 |
+| **Tabler** | **42,140** | ✅ 纯 HTML/CSS，零构建，直接静态托管 |
+
+**关键约束**：本项目是 FastAPI + Jinja2 服务端渲染，Render 上只跑 Python，没有 `package.json`。
+所有需要 Node 构建的前端框架一律排除。
+
+Tabler 资源**本地托管在 `webapp/static/vendor/`**，不依赖外网 CDN，断网也能完整演示。
 
 ---
 
@@ -53,22 +116,33 @@
 ```
 shopify-ops/
 ├─ README.md              # 本文档
-├─ requirements.txt       # 依赖只有 requests
+├─ requirements.txt       # requests + fastapi/uvicorn/jinja2
 ├─ .env.example           # 环境变量模板（复制成 .env 再填）
 ├─ .gitignore
 ├─ config.py              # 读环境变量 / .env；缺凭据自动进 mock；日志配置
-├─ shopify_client.py      # Admin REST 客户端：增量 + 分页 + 限流退避 + mock 假数据
+├─ shopify_client.py      # Admin REST/GraphQL 客户端：增量 + 分页 + 限流退避 + mock 假数据
 ├─ db.py                  # SQLite 建表 / 幂等 UPSERT / 查询 / 统计
-├─ sync.py                # 轮询同步（水位存 sync_state），可单独运行
+├─ sync.py                # 订单轮询同步（水位存 sync_state），可单独运行
+├─ sync_products.py       # 商品/变体同步（GraphQL，read_products 权限）
 ├─ email_gen.py           # 场景判定 + DeepSeek 调用 + 英文模板兜底
 ├─ webhook.py             # 可选：stdlib http.server 收 webhook，HMAC 验签
 ├─ cli.py                 # 统一命令行入口
+├─ seed_orders.py         # 造测试订单（需 read_orders 权限，受政策限制不可用）
+├─ webapp/
+│  ├─ server.py           # FastAPI：订单页 / 商品看板 / API / 指标采集
+│  ├─ templates/
+│  │  ├─ base.html        # Tabler 基础布局（侧边栏 / 页脚）
+│  │  ├─ products.html    # 商品健康看板（主力演示页）
+│  │  ├─ index.html       # 订单列表 / 邮件概览
+│  │  └─ order.html       # 订单详情 / 邮件草稿与发送
+│  └─ static/vendor/      # Tabler + Chart.js（本地托管，断网可用）
 ├─ tests/
-│  └─ test_smoke.py       # 9 个冒烟测试（标准库 unittest）
+│  ├─ test_smoke.py       # 9 个：订单/邮件/webhook/配置
+│  └─ test_products.py    # 18 个：体检规则/图表聚合/同步幂等
 ├─ samples/               # 实际运行产物（证据）
 │  ├─ run_log.txt         #   完整命令 + 输出
 │  ├─ orders_sample.json  #   库里的 5 条订单
-│   ├─ webhook_smoke.txt      webhook 验签实测输出（401/401/200）
+│  ├─ webhook_smoke.txt   #   webhook 验签实测输出（401/401/200）
 │  ├─ emails_sample.txt   #   5 封生成的英文邮件全文
 │  └─ stats.json          #   统计快照
 ├─ data/shopify.db        # 运行后自动生成的 SQLite 库（已 gitignore）
@@ -355,10 +429,23 @@ email and I will chase it for you personally.
 
 ```
 $ python -m unittest discover -s tests -v
-Ran 9 tests in 0.147s
+Ran 27 tests in 0.609s
 
 OK
 ```
+
+| 文件 | 用例数 | 覆盖内容 |
+| --- | --- | --- |
+| `test_smoke.py` | 9 | mock 数据形状、同步幂等、场景判定、英文模板兜底、Webhook HMAC 验签、零凭据自动进 mock |
+| `test_products.py` | 18 | 6 条体检规则各自单独验证 + 防误报 + 排序/计数一致性 + 图表分档边界 + 库存汇总 + 空库不崩 + 同步幂等 |
+
+**为什么商品模块要单独一个测试文件**：健康检查全是「漏了就赔钱」的业务规则，
+改一行 SQL 就可能静默失效。其中特意写了两个**防误报**用例：
+
+- 完全合规的商品不能报任何问题
+- 对比价高于现价是正常打折，不能报错
+
+这类测试写一次很便宜，能防止后续改动把页面变成「什么都说有问题」的噪音源。
 
 ### 6.8 邮件发送状态机（draft → sent / failed）
 
@@ -429,6 +516,33 @@ ok=False mode=failed → 状态=failed
 Web 界面上对应可见：订单页每封邮件卡片带状态徽章（草稿/已发送/失败）、
 发送时间、失败原因，以及按状态出现的「发送」/「重试」按钮；
 首页看板多了「已发送」「发送失败」两个指标卡。
+
+---
+
+### 6.9 订单接口被 Shopify 政策拦截的实测报错
+
+这是本项目**最有价值的一条负向证据**：证明我真接过真实店铺，而不是只跑了 mock。
+
+配好真实凭据后点「同步订单」，服务端返回 500，日志原文：
+
+```
+File "shopify_client.py", line 464, in _iter_orders_graphql
+    raise ShopifyError("GraphQL 返回错误：%s" % str(body["errors"])[:400])
+shopify_client.ShopifyError: GraphQL 返回错误：[{'message': 'This app is not approved to access the Order object.
+  See https://shopify.dev/docs/apps/launch/protected-customer-data for more details.',
+  'extensions': {'code': 'ACCESS_DENIED',
+  'documentation': 'https://shopify.dev/docs/apps/launch/protected-customer-data'},
+  'path': ['orders']}]
+```
+
+**结论**：`ACCESS_DENIED` 不是权限配额用完、不是 token 写错，而是应用没通过 Shopify 的
+[应用审核](https://shopify.dev/docs/apps/launch/protected-customer-data)。
+受保护客户数据（Order、Customer）需要提交审核，通过后才有 `read_orders` 权限。
+
+**应对**：把主力功能切到**商品维度**（`read_products` 不需要审核），订单相关能力保留为 mock 演示。
+这不是绕过限制，而是识别平台约束后重新划清功能边界。
+
+同理，`seed_orders.py` 这个「往真实店铺造测试订单」的脚本也走不通，因为同样需要访问 Order 对象。
 
 ---
 

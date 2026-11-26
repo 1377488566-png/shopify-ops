@@ -1,155 +1,163 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shopify 运营控制台</title>
-<style>
-  :root{
-    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a;
-    --text:#e6e9ef; --dim:#8b94a7; --accent:#5b9dff; --ok:#3ecf8e;
-    --warn:#f5b942; --bad:#ef5f5f; --radius:10px;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);
-       font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
-         padding:16px 24px;border-bottom:1px solid var(--line);background:var(--panel);
-         position:sticky;top:0;z-index:10}
-  header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.3px}
-  .badge{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);
-         color:var(--dim);background:var(--panel2)}
-  .badge.mock{color:var(--warn);border-color:#4a3a17;background:#241d0f}
-  .badge.live{color:var(--ok);border-color:#1c4a35;background:#0f241b}
-  .spacer{flex:1}
-  main{padding:24px;max-width:1180px;margin:0 auto}
-  section{margin-bottom:28px}
-  h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--dim);
-     margin:0 0 12px;font-weight:600}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
-  .card .k{font-size:12px;color:var(--dim);margin-bottom:6px}
-  .card .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-  table{width:100%;border-collapse:collapse;background:var(--panel);
-        border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
-  th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
-  th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;
-     background:var(--panel2)}
-  tr:last-child td{border-bottom:none}
-  tbody tr:hover{background:var(--panel2)}
-  a{color:var(--accent);text-decoration:none}
-  a:hover{text-decoration:underline}
-  .num{font-variant-numeric:tabular-nums;text-align:right}
-  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;
-        border:1px solid var(--line);color:var(--dim)}
-  .pill.paid{color:var(--ok);border-color:#1c4a35}
-  .pill.refunded,.pill.cancelled{color:var(--bad);border-color:#4a2020}
-  .pill.fulfilled{color:var(--accent);border-color:#1f3a63}
-  .pill.pending{color:var(--warn);border-color:#4a3a17}
-  button{font:inherit;font-size:13px;padding:7px 15px;border-radius:8px;cursor:pointer;
-         border:1px solid #2f5fa8;background:#1c3354;color:#cfe0ff;transition:.15s}
-  button:hover{background:#24426b}
-  button.ghost{background:transparent;border-color:var(--line);color:var(--dim)}
-  button.ghost:hover{color:var(--text);border-color:#3a4150}
-  pre{white-space:pre-wrap;word-break:break-word;background:var(--panel2);
-      border:1px solid var(--line);border-radius:8px;padding:14px;margin:0;font-size:13px;
-      font-family:"Cascadia Mono",Consolas,monospace;line-height:1.7}
-  .email{border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;
-         background:var(--panel)}
-  .email h3{margin:0 0 8px;font-size:14px}
-  .meta{font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px}
-  .empty{color:var(--dim);padding:18px;text-align:center;border:1px dashed var(--line);
-         border-radius:var(--radius)}
-  .grid2{display:grid;grid-template-columns:1fr 340px;gap:20px}
-  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
-  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}
-  .kv dt{color:var(--dim)}
-  .kv dd{margin:0}
-</style>
-</head>
-<body>
-<header>
-  <h1>Shopify 运营控制台</h1>
-  <span class="badge {{ 'mock' if mode == 'mock' else 'live' }}">
-    {{ 'MOCK · 内置假数据' if mode == 'mock' else mode }}
-  </span>
-  <span class="badge">邮件引擎：{{ engine }}</span>
-  <span class="badge">发送模式：{{ sender }}</span>
-  <span class="spacer"></span>
-  <form method="post" action="/sync" style="margin:0">
-    <button type="submit">同步订单</button>
-  </form>
-</header>
+{% extends "base.html" %}
+{% block title %}运营控制台 · Shopify Ops{% endblock %}
 
-<main>
-  <!-- 指标卡 -->
-  <section>
-    <h2>运营指标</h2>
-    <div class="cards">
-      <div class="card"><div class="k">订单总数</div><div class="v">{{ stats.orders }}</div></div>
-      <div class="card"><div class="k">商品行数</div><div class="v">{{ stats.line_items }}</div></div>
-      <div class="card"><div class="k">含退款的订单</div><div class="v">{{ stats.orders_with_refund }}</div></div>
-      <div class="card"><div class="k">退款总额</div>
-        <div class="v">{{ '%.2f'|format(stats.refund_total_amount) }}</div></div>
-      <div class="card"><div class="k">已生成邮件</div><div class="v">{{ stats.emails }}</div></div>
-      <div class="card"><div class="k">已发送</div><div class="v">{{ stats.emails_sent }}</div></div>
-      {% if stats.emails_failed %}
-      <div class="card"><div class="k">发送失败</div><div class="v">{{ stats.emails_failed }}</div></div>
-      {% endif %}
-      <div class="card"><div class="k">覆盖订单</div><div class="v">{{ stats.orders_with_email }}</div></div>
+{% block content %}
+
+{# ── 页头 ── #}
+<div class="page-header d-print-none mb-3">
+  <div class="row align-items-center">
+    <div class="col">
+      <div class="page-pretitle"><i class="ti ti-receipt me-1"></i>订单与售后邮件</div>
+      <h2 class="page-title">
+        运营控制台
+        {% if mode == 'mock' %}
+          <span class="badge bg-orange-lt ms-2">MOCK</span>
+        {% else %}
+          <span class="badge bg-green-lt ms-2">
+            <span class="status-dot status-dot-animated bg-green d-inline-block me-1"></span>{{ mode }}
+          </span>
+        {% endif %}
+      </h2>
     </div>
-  </section>
+    <div class="col-auto ms-auto d-print-none">
+      <div class="btn-list">
+        <span class="btn btn-ghost-secondary disabled"><i class="ti ti-robot me-1"></i>{{ engine }}</span>
+        <span class="btn btn-ghost-secondary disabled"><i class="ti ti-send me-1"></i>{{ sender }}</span>
+        <form method="post" action="/sync" class="d-inline">
+          <button type="submit" class="btn btn-primary"><i class="ti ti-refresh me-1"></i>同步订单</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
 
-  <div class="grid2">
-    <!-- 订单列表 -->
-    <section>
-      <h2>最近订单</h2>
+{# ── 指标卡 ── #}
+<div class="row row-cards row-deck mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="text-secondary mb-2">订单总数</div>
+        <div class="h1 mb-0">{{ stats.orders }}</div>
+        <div class="text-secondary small mt-1">{{ stats.line_items }} 个商品行</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="text-secondary mb-2">含退款订单</div>
+        <div class="h1 mb-0 {% if stats.orders_with_refund %}text-red{% endif %}">{{ stats.orders_with_refund }}</div>
+        <div class="text-secondary small mt-1">退款 {{ '%.2f'|format(stats.refund_total_amount) }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="text-secondary mb-2">已生成邮件</div>
+        <div class="h1 mb-0">{{ stats.emails }}</div>
+        <div class="text-secondary small mt-1">覆盖 {{ stats.orders_with_email }} 个订单</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="text-secondary mb-2">已发送</div>
+        <div class="h1 mb-0 text-green">{{ stats.emails_sent }}</div>
+        <div class="text-secondary small mt-1">
+          {% if stats.emails_failed %}
+            <span class="text-red">{{ stats.emails_failed }} 封失败</span>
+          {% else %}无失败{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row row-cards">
+  {# ── 订单列表 ── #}
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-list me-1"></i>最近订单</h3>
+        <div class="card-actions">
+          <a href="/api/orders" target="_blank" class="btn btn-sm btn-ghost-secondary">
+            <i class="ti ti-braces me-1"></i>JSON
+          </a>
+        </div>
+      </div>
       {% if orders %}
-      <table>
-        <thead>
-          <tr>
-            <th>订单号</th><th>客户</th><th class="num">金额</th>
-            <th>支付</th><th>履约</th><th>场景</th><th></th>
-          </tr>
-        </thead>
-        <tbody>
-        {% for o in orders %}
-          <tr>
-            <td><a href="/order/{{ o.id }}">{{ o.order_number }}</a></td>
-            <td>{{ o.customer_name }}</td>
-            <td class="num">{{ o.currency }} {{ '%.2f'|format(o.total_price) }}</td>
-            <td><span class="pill {{ o.financial_status }}">{{ o.financial_status or '—' }}</span></td>
-            <td><span class="pill {{ o.fulfillment_status }}">{{ o.fulfillment_status or '—' }}</span></td>
-            <td><span class="pill">{{ scenario_labels.get(o.scenario, o.scenario) }}</span></td>
-            <td><a href="/order/{{ o.id }}">详情 →</a></td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+          <thead>
+            <tr>
+              <th>订单号</th><th>客户</th><th class="text-end">金额</th>
+              <th>支付</th><th>履约</th><th>场景</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for o in orders %}
+            <tr>
+              <td><a href="/order/{{ o.id }}" class="fw-bold">{{ o.order_number }}</a></td>
+              <td class="text-secondary">{{ o.customer_name }}</td>
+              <td class="text-end">{{ o.currency }} {{ '%.2f'|format(o.total_price) }}</td>
+              <td>
+                {% set fs = o.financial_status or 'pending' %}
+                {% if fs == 'paid' %}<span class="badge bg-green-lt">paid</span>
+                {% elif fs in ('refunded', 'cancelled') %}<span class="badge bg-red-lt">{{ fs }}</span>
+                {% elif fs == 'pending' %}<span class="badge bg-yellow-lt">pending</span>
+                {% else %}<span class="badge bg-secondary-lt">{{ fs }}</span>{% endif %}
+              </td>
+              <td>
+                {% if o.fulfillment_status == 'fulfilled' %}
+                  <span class="badge bg-blue-lt">已发货</span>
+                {% elif o.fulfillment_status %}
+                  <span class="badge bg-secondary-lt">{{ o.fulfillment_status }}</span>
+                {% else %}<span class="text-secondary">—</span>{% endif %}
+              </td>
+              <td><span class="badge bg-secondary-lt">{{ scenario_labels.get(o.scenario, o.scenario) }}</span></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
       {% else %}
-      <div class="empty">还没有订单。点右上角「同步订单」先拉一批数据（mock 模式不会连真实店铺）。</div>
+      <div class="card-body text-center py-5">
+        <i class="ti ti-inbox text-secondary" style="font-size:2.5rem"></i>
+        <div class="mt-2 text-secondary">还没有订单。点右上角「同步订单」拉一批数据。</div>
+      </div>
       {% endif %}
-    </section>
+    </div>
+  </div>
 
-    <!-- 最近邮件 -->
-    <section>
-      <h2>最近生成的邮件</h2>
+  {# ── 最近邮件 ── #}
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-mail me-1"></i>最近生成的邮件</h3>
+      </div>
       {% if recent_emails %}
+      <div class="list-group list-group-flush">
         {% for e in recent_emails %}
-        <div class="email">
-          <h3>{{ e.subject }}</h3>
-          <div class="meta">
+        <div class="list-group-item">
+          <div class="fw-bold text-truncate">{{ e.subject }}</div>
+          <div class="d-flex gap-2 mt-1 small text-secondary">
             <span>{{ e.order_number }}</span>
+            <span>·</span>
             <span>{{ scenario_labels.get(e.scenario, e.scenario) }}</span>
-            <span>{{ e.provider }}</span>
           </div>
         </div>
         {% endfor %}
+      </div>
       {% else %}
-        <div class="empty">还没有生成过邮件。</div>
+      <div class="card-body text-center py-5">
+        <i class="ti ti-mail-off text-secondary" style="font-size:2.5rem"></i>
+        <div class="mt-2 text-secondary">还没有生成过邮件</div>
+      </div>
       {% endif %}
-    </section>
+    </div>
   </div>
-</main>
-</body>
-</html>
+</div>
+
+{% endblock %}
