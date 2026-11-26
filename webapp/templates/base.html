@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}Shopify Ops Console{% endblock %}</title>
+<link rel="stylesheet" href="/static/vendor/tabler.min.css">
+<link rel="stylesheet" href="/static/vendor/tabler-icons.min.css">
+<style>
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .status-dot-animated { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .navbar-brand-text { font-weight: 700; letter-spacing: -.4px; }
+  .card-table thead.sticky-top th { background: var(--tblr-card-bg, #fff); }
+  body { background: var(--tblr-bg-surface-secondary); }
+</style>
+</head>
+<body>
+
+<div class="page">
+  {# ── 侧边栏 ── #}
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid">
+      <h1 class="navbar-brand d-flex align-items-center">
+        <a href="/products" class="d-flex align-items-center text-decoration-none">
+          <span class="d-flex align-items-center justify-content-center rounded bg-green text-white me-2"
+                style="width:30px;height:30px;font-size:16px">
+            <i class="ti ti-shopping-bag"></i>
+          </span>
+          <span class="navbar-brand-text text-white">Shopify Ops</span>
+        </a>
+      </h1>
+      <div class="collapse navbar-collapse show" id="sidebar-menu">
+        <ul class="navbar-nav pt-lg-3">
+          <li class="nav-item">
+            <a class="nav-link" href="/products">
+              <span class="nav-link-icon"><i class="ti ti-layout-dashboard"></i></span>
+              <span class="nav-link-title">商品健康看板</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" href="/api/products" target="_blank">
+              <span class="nav-link-icon"><i class="ti ti-braces"></i></span>
+              <span class="nav-link-title">API 原始数据</span>
+            </a>
+          </li>
+          <li class="nav-item mt-3">
+            <div class="text-uppercase text-secondary small ps-3 mb-1" style="font-size:.7rem">示例模块</div>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" href="/">
+              <span class="nav-link-icon"><i class="ti ti-receipt"></i></span>
+              <span class="nav-link-title">订单同步 <span class="badge bg-secondary-lt ms-1">mock</span></span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" href="/docs" target="_blank">
+              <span class="nav-link-icon"><i class="ti ti-api"></i></span>
+              <span class="nav-link-title">API 文档</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" href="/metrics" target="_blank">
+              <span class="nav-link-icon"><i class="ti ti-activity"></i></span>
+              <span class="nav-link-title">Prometheus 指标</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+
+  {# ── 主内容 ── #}
+  <div class="page-wrapper">
+    <div class="page-body">
+      <div class="container-xl">
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+    <footer class="footer footer-transparent d-print-none">
+      <div class="container-xl">
+        <div class="row text-center align-items-center">
+          <div class="col-12 col-lg-auto mt-3 mt-lg-0 text-secondary small">
+            数据来源 Shopify Admin API（GraphQL）· 存于本地 SQLite · 同步幂等
+            <span class="mx-2">|</span>
+            订单接口受 protected customer data 政策限制，未审核应用不可访问
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script src="/static/vendor/tabler.min.js"></script>
+</body>
+</html>

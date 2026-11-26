@@ -23,6 +23,7 @@ from typing import Any, TypeVar
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 # 允许从项目根目录 import 原有模块（server.py 在 webapp/ 里，上一级才是根）
@@ -58,6 +59,10 @@ app = FastAPI(
 
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
+
+# Tabler UI 套件（本地托管，不依赖外网 CDN，断网也能演示）
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 
 # --------------------------------------------------------------------------
@@ -208,7 +213,8 @@ def _route_label(request: Request) -> str:
     """把具体路径归一成路由模板，避免 /order/1、/order/2 各占一条指标。"""
     route = request.scope.get("route")
     if route is not None and getattr(route, "path", None):
-        return route.path  # 已是 /order/{order_id} 形式    path = request.url.path
+        return route.path  # 已是 /order/{order_id} 形式
+    path = request.url.path
     if path.startswith("/order/"):
         return "/order/{order_id}"
     if path.startswith("/api/orders/"):
